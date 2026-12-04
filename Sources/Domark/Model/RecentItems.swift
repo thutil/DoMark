@@ -4,6 +4,10 @@ import Observation
 struct RecentItem: Codable, Identifiable, Hashable {
     let url: URL
     let isFolder: Bool
+    /// Security-scoped bookmark. The app is sandboxed, so a plain URL from a past launch can't be
+    /// read again — only this bookmark carries the user's permission across launches.
+    /// Optional so lists saved before sandboxing still decode.
+    var bookmark: Data?
 
     var id: URL { url }
     var name: String { url.lastPathComponent }
@@ -23,7 +27,7 @@ struct RecentItem: Codable, Identifiable, Hashable {
 }
 
 /// Files and folders opened before, newest first, kept across launches.
-/// The app is not sandboxed, so plain URLs stay valid and no security-scoped bookmarks are needed.
+/// Each entry keeps a security-scoped bookmark, which is what lets the sandboxed app open it again.
 @MainActor
 @Observable
 final class RecentItems {
@@ -42,10 +46,26 @@ final class RecentItems {
 
     func note(_ url: URL, isFolder: Bool) {
         // Standardized so `/a/../b.md` and `/b.md` count as one entry
-        let item = RecentItem(url: url.standardizedFileURL, isFolder: isFolder)
+        let standardized = url.standardizedFileURL
+        let bookmark = try? url.bookmarkData(options: .withSecurityScope, includingResourceValuesForKeys: nil, relativeTo: nil)
+        let item = RecentItem(url: standardized, isFolder: isFolder, bookmark: bookmark)
         var updated = items.filter { $0.url != item.url }
         updated.insert(item, at: 0)
         set(Array(updated.prefix(Self.limit)))
+    }
+
+    /// Turns the bookmark back into a URL the sandbox lets us read, and keeps that access for the
+    /// rest of the launch (at most `limit` items, so there is nothing worth giving back).
+    /// Nil when the item is gone or its bookmark no longer resolves.
+    func access(_ item: RecentItem) -> URL? {
+        // Saved before sandboxing — the plain URL still works in an unsandboxed dev build
+        guard let bookmark = item.bookmark else { return item.url }
+        var isStale = false
+        guard let url = try? URL(resolvingBookmarkData: bookmark, options: .withSecurityScope,
+                                 relativeTo: nil, bookmarkDataIsStale: &isStale) else { return nil }
+        guard url.startAccessingSecurityScopedResource() else { return nil }
+        if isStale { note(url, isFolder: item.isFolder) } // moved or renamed — remember where it is now
+        return url
     }
 
     func remove(_ item: RecentItem) {

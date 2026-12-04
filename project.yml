@@ -1,0 +1,44 @@
+# Xcode project for archiving and uploading to the Mac App Store.
+# Generate it with:  xcodegen   (Domark.xcodeproj is not committed — this file is the source of truth)
+# Day-to-day builds can keep using Package.swift and Scripts/bundle.sh.
+name: Domark
+options:
+  bundleIdPrefix: com.thutil
+  deploymentTarget:
+    macOS: "26.0"
+  createIntermediateGroups: true
+packages:
+  swift-markdown:
+    url: https://github.com/apple/swift-markdown.git
+    branch: release/6.3.1
+  SwiftMath:
+    url: https://github.com/mgriebling/SwiftMath.git
+    from: 1.7.3
+targets:
+  Domark:
+    type: application
+    platform: macOS
+    sources:
+      - path: Sources/Domark
+      - path: Bundle/PrivacyInfo.xcprivacy
+        buildPhase: resources
+      - path: Icon/Domark.icns
+        buildPhase: resources
+    dependencies:
+      - package: swift-markdown
+        product: Markdown
+      - package: SwiftMath
+    settings:
+      base:
+        PRODUCT_NAME: Domark
+        PRODUCT_BUNDLE_IDENTIFIER: com.thutil.domark
+        INFOPLIST_FILE: Bundle/Info.plist
+        CODE_SIGN_ENTITLEMENTS: Bundle/Domark.entitlements
+        CODE_SIGN_STYLE: Automatic
+        DEVELOPMENT_TEAM: 386XVK3RJ8
+        ENABLE_HARDENED_RUNTIME: YES
+        SWIFT_VERSION: "6.0"
+        MARKETING_VERSION: "1.0"
+        CURRENT_PROJECT_VERSION: "1"
+        GENERATE_INFOPLIST_FILE: NO
+        COMBINE_HIDPI_IMAGES: YES

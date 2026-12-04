@@ -177,7 +177,8 @@ final class DocumentStore {
     /// network volume, and would drop entries from a drive that is merely unplugged for now
     func openRecent(_ item: RecentItem) {
         guard item.url != folder?.standardizedFileURL, item.url != url?.standardizedFileURL else { return }
-        guard FileManager.default.fileExists(atPath: item.url.path(percentEncoded: false)) else {
+        guard let url = recents.access(item),
+              FileManager.default.fileExists(atPath: url.path(percentEncoded: false)) else {
             recents.remove(item)
             let alert = NSAlert()
             alert.messageText = "“\(item.name)” can’t be found"
@@ -185,7 +186,7 @@ final class DocumentStore {
             alert.runModal()
             return
         }
-        open(item.url)
+        open(url)
     }
 
     private func isInsideFolder(_ url: URL) -> Bool {
@@ -245,7 +246,7 @@ final class DocumentStore {
         if isUntitled { saveAs(); return }
         guard let url, isDirty else { return }
         do {
-            try draft.write(to: url, atomically: true, encoding: .utf8)
+            try Self.write(draft, to: url)
             savedSource = draft
             isDirty = false
             externalChange = nil
@@ -265,7 +266,7 @@ final class DocumentStore {
         panel.canCreateDirectories = true
         guard panel.runModal() == .OK, let target = panel.url else { return }
         do {
-            try draft.write(to: target, atomically: true, encoding: .utf8)
+            try Self.write(draft, to: target)
         } catch {
             Self.showSaveError(error)
             return
@@ -277,6 +278,17 @@ final class DocumentStore {
         externalChange = nil
         rescan() // a note saved inside the open folder shows up in the sidebar right away
         openFile(target)
+    }
+
+    /// Atomic first, so a crash mid-write can't leave half a file. An atomic write needs a temp
+    /// file next to the target, which the sandbox refuses when only that one file was opened
+    /// (not its folder) — then write in place instead of failing the save.
+    private static func write(_ text: String, to url: URL) throws {
+        do {
+            try text.write(to: url, atomically: true, encoding: .utf8)
+        } catch CocoaError.fileWriteNoPermission {
+            try text.write(to: url, atomically: false, encoding: .utf8)
+        }
     }
 
     private static func showSaveError(_ error: Error) {
